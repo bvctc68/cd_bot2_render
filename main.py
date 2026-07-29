@@ -68,6 +68,20 @@ LAZ_TRACKING_PARAMS = {
 
 TRAILING_PUNCT = '.,;:!?)]}\'"'
 
+# ══════════════════════════════════════════════════════════════
+# THIRD-PARTY SHORT DOMAINS
+# ══════════════════════════════════════════════════════════════
+THIRD_PARTY_DOMAINS = [
+    "dealgiare.com",
+    "thuydeal.site",
+    "nghien.co",
+]
+
+THIRD_PARTY_PATTERN = re.compile(
+    r'https?://(?:' + '|'.join(re.escape(d) for d in THIRD_PARTY_DOMAINS) + r')/[^\s<>"{}|\\^`\[\]]+',
+    re.IGNORECASE,
+)
+
 
 # ══════════════════════════════════════════════════════════════
 # COOKIE STORAGE
@@ -130,15 +144,23 @@ def is_shopee_host(url):
     except:
         return False
 
+def is_third_party_host(url):
+    try:
+        host = urllib.parse.urlparse(url if url.startswith("http") else "https://" + url).netloc.lower()
+        return any(d in host for d in THIRD_PARTY_DOMAINS)
+    except:
+        return False
+
 
 # ══════════════════════════════════════════════════════════════
-# EXTRACT URLS
+# EXTRACT URLS (Shopee + Lazada + Third-party)
 # ══════════════════════════════════════════════════════════════
 
 def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
+    # 1. URLs có scheme - tất cả loại
     for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
@@ -150,7 +172,11 @@ def extract_all_urls_with_positions(text):
         elif is_shopee_host(url):
             results.append((s, e, url, 'shopee'))
             for i in range(s, e): occupied.add(i)
+        elif is_third_party_host(url):
+            results.append((s, e, url, 'third_party'))
+            for i in range(s, e): occupied.add(i)
 
+    # 2. Không scheme - Lazada
     for m in re.finditer(
         r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)(?:[/\w\-\.?=&%@:;+]*)?',
         text, re.I
@@ -161,6 +187,7 @@ def extract_all_urls_with_positions(text):
         results.append((s, e, 'https://' + m.group(), 'lazada'))
         for i in range(s, e): occupied.add(i)
 
+    # 3. Không scheme - Shopee
     for m in re.finditer(
         r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
         text, re.I
@@ -172,6 +199,78 @@ def extract_all_urls_with_positions(text):
         for i in range(s, e): occupied.add(i)
 
     return sorted(results, key=lambda x: x[0])
+
+
+# ══════════════════════════════════════════════════════════════
+# THIRD-PARTY LINK RESOLVER
+# ══════════════════════════════════════════════════════════════
+
+def resolve_third_party_link(raw_url):
+    """
+    Follow redirect link rút gọn bên thứ ba để lấy URL đích.
+    Trả về (dest_url, platform) với platform = 'shopee' | 'lazada' | None
+    """
+    url = normalize_link_for_api(raw_url)
+    logger.info(f"[ThirdParty] Resolving: {url}")
+
+    headers = {
+        'User-Agent': USER_AGENT,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9,vi;q=0.8',
+    }
+
+    visited = set()
+    current = url
+
+    for _ in range(5):  # Max 5 redirects
+        if current in visited:
+            break
+        visited.add(current)
+
+        try:
+            resp = requests.get(current, headers=headers, timeout=15, allow_redirects=False)
+        except Exception as e:
+            logger.error(f"[ThirdParty] Fetch error: {e}")
+            return None, None
+
+        # HTTP redirect
+        if resp.status_code in (301, 302, 303, 307, 308):
+            loc = resp.headers.get('Location', '')
+            if loc:
+                current = urllib.parse.urljoin(current, loc)
+                continue
+
+        # JS redirect
+        js_url = find_js_redirect(resp.text)
+        if js_url and js_url.startswith('http'):
+            current = urllib.parse.urljoin(current, js_url)
+            continue
+
+        # Không còn redirect - check platform
+        final = current
+        final_host = urllib.parse.urlparse(final).netloc.lower()
+
+        if is_shopee_host(final):
+            logger.info(f"[ThirdParty] → Shopee: {final[:80]}")
+            return final, 'shopee'
+        if is_lazada_host(final):
+            logger.info(f"[ThirdParty] → Lazada: {final[:80]}")
+            return final, 'lazada'
+
+        # Thử tìm JS redirect trong body lần nữa (nếu có)
+        js_url2 = find_js_redirect(resp.text)
+        if js_url2 and js_url2.startswith('http'):
+            result2 = fetch_with_requests(js_url2)
+            if result2:
+                if is_shopee_host(result2):
+                    return result2, 'shopee'
+                if is_lazada_host(result2):
+                    return result2, 'lazada'
+
+        logger.warning(f"[ThirdParty] Unknown destination: {final[:80]}")
+        return final, None
+
+    return None, None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -423,10 +522,46 @@ def process_text(text):
     if not urls:
         return None, None
 
-    shopee_links = [u[2] for u in urls if u[3] == 'shopee']
-    lazada_links = [u[2] for u in urls if u[3] == 'lazada']
+    # Phân loại
+    shopee_links = []
+    lazada_links = []
+    third_party_links = []
 
-    shopee_map = convert_shopee_links(shopee_links) if shopee_links else {}
+    for s, e, url, typ in urls:
+        if typ == 'shopee':
+            shopee_links.append(url)
+        elif typ == 'lazada':
+            lazada_links.append(url)
+        elif typ == 'third_party':
+            third_party_links.append(url)
+
+    # Resolve third-party links
+    third_party_shopee = []   # (original_url, resolved_shopee_url)
+    third_party_lazada = []   # (original_url, resolved_lazada_url)
+    third_party_failed = {}   # original_url -> reason
+
+    for tp_url in third_party_links:
+        dest, platform = resolve_third_party_link(tp_url)
+        if not dest:
+            third_party_failed[tp_url] = "Không resolve được link"
+        elif platform == 'shopee':
+            third_party_shopee.append((tp_url, dest))
+        elif platform == 'lazada':
+            third_party_lazada.append((tp_url, dest))
+        else:
+            third_party_failed[tp_url] = f"Không phải Shopee/Lazada: {dest[:60]}"
+
+    # Convert Shopee (trực tiếp + từ third-party)
+    all_shopee_links = shopee_links + [item[1] for item in third_party_shopee]
+    shopee_map = convert_shopee_links(all_shopee_links) if all_shopee_links else {}
+
+    # Build map từ original third-party URL → affiliate
+    tp_replace_map = {}
+    for orig, dest in third_party_shopee:
+        if dest in shopee_map:
+            tp_replace_map[orig] = shopee_map[dest]
+
+    # Convert Lazada (trực tiếp + từ third-party)
     lazada_map = {}
     for url in lazada_links:
         dest = resolve_lazada_destination(url)
@@ -436,29 +571,60 @@ def process_text(text):
             if result:
                 lazada_map[url] = result
 
+    for orig, dest in third_party_lazada:
+        # Nếu là c.lazada.vn → trích URL đích
+        if re.match(r'https?://c\.lazada\.vn/t/', dest, re.I):
+            extracted = extract_url_param(dest)
+            if extracted:
+                dest = extracted
+            else:
+                res = fetch_with_requests(dest)
+                if res:
+                    extracted2 = extract_url_param(res)
+                    dest = extracted2 or res
+        prepared = simplify_lazada_url(clean_lazada_tracking(dest))
+        result = convert_single_lazada(prepared)
+        if result:
+            tp_replace_map[orig] = result
+        else:
+            third_party_failed[orig] = "Không chuyển đổi được Lazada"
+
+    # Merge maps
+    final_replace_map = {}
+    final_replace_map.update(shopee_map)      # Shopee trực tiếp
+    final_replace_map.update(lazada_map)      # Lazada trực tiếp
+    final_replace_map.update(tp_replace_map)  # Third-party
+
+    # Nếu chỉ có 1 URL và text chỉ có URL → trả link thuần
     if len(urls) == 1:
         raw_url = urls[0][2]
         typ = urls[0][3]
         raw_in_text = text[urls[0][0]:urls[0][1]]
         clean_input = text.strip()
         if clean_input == raw_in_text or clean_input == raw_url or clean_input == raw_url.replace('https://', ''):
-            if typ == 'shopee' and raw_url in shopee_map:
-                return shopee_map[raw_url], None
-            if typ == 'lazada' and raw_url in lazada_map:
-                return lazada_map[raw_url], None
+            if raw_url in final_replace_map:
+                return final_replace_map[raw_url], None
             return None, "❌ Không thể chuyển đổi link."
 
+    # Nhiều URL hoặc có text kèm → build lại text
     parts = []
     last_end = 0
     for start, end, raw_url, typ in urls:
         parts.append(text[last_end:start])
-        if typ == 'shopee':
-            parts.append(shopee_map.get(raw_url, "❌ lỗi"))
-        else:
-            parts.append(lazada_map.get(raw_url, "❌ lỗi"))
+        parts.append(final_replace_map.get(raw_url, "❌ lỗi"))
         last_end = end
     parts.append(text[last_end:])
-    return ''.join(parts), None
+
+    result_text = ''.join(parts)
+
+    # Thêm thông báo lỗi nếu có
+    if third_party_failed:
+        error_lines = ["\n\n⚠️ Một số link không xử lý được:"]
+        for url, reason in third_party_failed.items():
+            error_lines.append(f"• {url[:50]}... → {reason}")
+        result_text += "\n".join(error_lines)
+
+    return result_text, None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -472,6 +638,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "Hỗ trợ:\n"
         "• Shopee: shopee.vn, s.shopee.vn, shp.ee\n"
         "• Lazada: link dài, s.lazada.vn, c.lazada.vn\n"
+        "• Link rút gọn: dealgiare.com, thuydeal.site, nghien.co\n"
         "• Text kèm nhiều link\n\n"
         "⚙️ /cookie — Quản lý cookie\n"
         "ℹ️ /status — Xem trạng thái"
@@ -586,7 +753,9 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 "• https://s.shopee.vn/...\n"
                 "• https://www.lazada.vn/...\n"
                 "• https://s.lazada.vn/...\n"
-                "• s.lazada.vn/... (không cần https)"
+                "• https://dealgiare.com/...\n"
+                "• https://thuydeal.site/...\n"
+                "• https://nghien.co/..."
             )
         return
 

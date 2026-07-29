@@ -10,6 +10,8 @@ import ssl
 import logging
 import requests
 
+from fastapi import FastAPI, Request, Response
+from contextlib import asynccontextmanager
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
@@ -21,9 +23,6 @@ from telegram.ext import (
     filters,
 )
 
-# ══════════════════════════════════════════════════════════════
-# CONFIG
-# ══════════════════════════════════════════════════════════════
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
@@ -69,6 +68,7 @@ LAZ_TRACKING_PARAMS = {
 
 TRAILING_PUNCT = '.,;:!?)]}\'"'
 
+
 # ══════════════════════════════════════════════════════════════
 # COOKIE STORAGE
 # ══════════════════════════════════════════════════════════════
@@ -96,6 +96,7 @@ def set_cookie(platform, value):
     data = load_cookies()
     data[platform] = value.strip()
     save_cookies(data)
+
 
 # ══════════════════════════════════════════════════════════════
 # HELPERS
@@ -129,6 +130,7 @@ def is_shopee_host(url):
     except:
         return False
 
+
 # ══════════════════════════════════════════════════════════════
 # EXTRACT URLS
 # ══════════════════════════════════════════════════════════════
@@ -137,7 +139,6 @@ def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
-    # Có scheme
     for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
@@ -150,7 +151,6 @@ def extract_all_urls_with_positions(text):
             results.append((s, e, url, 'shopee'))
             for i in range(s, e): occupied.add(i)
 
-    # Không scheme - Lazada
     for m in re.finditer(
         r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)(?:[/\w\-\.?=&%@:;+]*)?',
         text, re.I
@@ -161,7 +161,6 @@ def extract_all_urls_with_positions(text):
         results.append((s, e, 'https://' + m.group(), 'lazada'))
         for i in range(s, e): occupied.add(i)
 
-    # Không scheme - Shopee
     for m in re.finditer(
         r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
         text, re.I
@@ -173,6 +172,7 @@ def extract_all_urls_with_positions(text):
         for i in range(s, e): occupied.add(i)
 
     return sorted(results, key=lambda x: x[0])
+
 
 # ══════════════════════════════════════════════════════════════
 # SHOPEE CONVERT
@@ -227,6 +227,7 @@ def convert_shopee_links(links):
         logger.error(f"Shopee convert error: {e}")
 
     return replace_map
+
 
 # ══════════════════════════════════════════════════════════════
 # LAZADA RESOLVE + CONVERT
@@ -412,6 +413,7 @@ def convert_single_lazada(target_url):
         return clean_output_url(link)
     return None
 
+
 # ══════════════════════════════════════════════════════════════
 # MAIN PROCESSOR
 # ══════════════════════════════════════════════════════════════
@@ -434,7 +436,6 @@ def process_text(text):
             if result:
                 lazada_map[url] = result
 
-    # Chỉ 1 URL và text chỉ có URL
     if len(urls) == 1:
         raw_url = urls[0][2]
         typ = urls[0][3]
@@ -447,7 +448,6 @@ def process_text(text):
                 return lazada_map[raw_url], None
             return None, "❌ Không thể chuyển đổi link."
 
-    # Nhiều URL hoặc có text kèm
     parts = []
     last_end = 0
     for start, end, raw_url, typ in urls:
@@ -459,6 +459,7 @@ def process_text(text):
         last_end = end
     parts.append(text[last_end:])
     return ''.join(parts), None
+
 
 # ══════════════════════════════════════════════════════════════
 # TELEGRAM HANDLERS
@@ -489,7 +490,6 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"⚙️ Dùng /cookie để cập nhật"
     )
 
-# ─── Menu chính ───
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("🟠 Cập nhật Cookie Shopee", callback_data="menu_shopee")],
@@ -583,45 +583,99 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(result)
 
+
 # ══════════════════════════════════════════════════════════════
-# BUILD APP
+# BUILD APPLICATION
 # ══════════════════════════════════════════════════════════════
 
-def main():
-    if not BOT_TOKEN:
-        logger.error("TELEGRAM_BOT_TOKEN chưa được cấu hình!")
-        return
+tg_app = None
 
-    application = Application.builder().token(BOT_TOKEN).build()
+def build_application():
+    app = Application.builder().token(BOT_TOKEN).updater(None).build()
 
-    # Conversation cho Shopee
     shopee_conv = ConversationHandler(
         entry_points=[CallbackQueryHandler(cookie_menu_callback, pattern="^menu_shopee$")],
-        states={
-            "AWAIT_SHOPEE": [MessageHandler(filters.TEXT & ~filters.COMMAND, received_shopee_cookie)],
-        },
+        states={"AWAIT_SHOPEE": [MessageHandler(filters.TEXT & ~filters.COMMAND, received_shopee_cookie)]},
         fallbacks=[CommandHandler("cancel", cancel_conv)],
     )
 
-    # Conversation cho Lazada
     lazada_conv = ConversationHandler(
         entry_points=[CallbackQueryHandler(cookie_menu_callback, pattern="^menu_lazada$")],
-        states={
-            "AWAIT_LAZADA": [MessageHandler(filters.TEXT & ~filters.COMMAND, received_lazada_cookie)],
-        },
+        states={"AWAIT_LAZADA": [MessageHandler(filters.TEXT & ~filters.COMMAND, received_lazada_cookie)]},
         fallbacks=[CommandHandler("cancel", cancel_conv)],
     )
 
-    application.add_handler(CommandHandler("start", cmd_start))
-    application.add_handler(CommandHandler("cookie", cmd_cookie))
-    application.add_handler(CommandHandler("status", cmd_status))
-    application.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
-    application.add_handler(shopee_conv)
-    application.add_handler(lazada_conv)
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("cookie", cmd_cookie))
+    app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
+    app.add_handler(shopee_conv)
+    app.add_handler(lazada_conv)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
-    logger.info("Bot đang chạy...")
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    return app
+
+
+# ══════════════════════════════════════════════════════════════
+# FASTAPI + WEBHOOK
+# ══════════════════════════════════════════════════════════════
+
+PORT = int(os.environ.get("PORT", 10000))
+RENDER_EXTERNAL_URL = os.environ.get("RENDER_EXTERNAL_URL", "")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global tg_app
+
+    if not BOT_TOKEN:
+        logger.error("TELEGRAM_BOT_TOKEN chua duoc cau hinh!")
+    else:
+        tg_app = build_application()
+        await tg_app.initialize()
+        await tg_app.start()
+
+        webhook_url = None
+        if RENDER_EXTERNAL_URL:
+            webhook_url = f"{RENDER_EXTERNAL_URL.rstrip('/')}/webhook"
+        else:
+            service_name = os.environ.get("RENDER_SERVICE_NAME", "")
+            if service_name:
+                webhook_url = f"https://{service_name}.onrender.com/webhook"
+
+        if webhook_url:
+            try:
+                await tg_app.bot.set_webhook(url=webhook_url, drop_pending_updates=True)
+                logger.info(f"Webhook da dang ky: {webhook_url}")
+            except Exception as e:
+                logger.error(f"Loi dang ky webhook: {e}")
+        else:
+            logger.warning("RENDER_EXTERNAL_URL chua cau hinh!")
+
+    yield
+
+    if tg_app:
+        await tg_app.stop()
+        await tg_app.shutdown()
+
+api = FastAPI(lifespan=lifespan)
+
+@api.get("/")
+def health():
+    return {"status": "ok", "bot": "running"}
+
+@api.post("/webhook")
+async def webhook(request: Request):
+    if not tg_app:
+        return Response(status_code=503)
+    try:
+        data = await request.json()
+        update = Update.de_json(data, tg_app.bot)
+        await tg_app.process_update(update)
+        return Response(status_code=200)
+    except Exception as e:
+        logger.error(f"Webhook error: {e}")
+        return Response(status_code=500)
 
 if __name__ == "__main__":
-    main()
+    import uvicorn
+    uvicorn.run(api, host="0.0.0.0", port=PORT)

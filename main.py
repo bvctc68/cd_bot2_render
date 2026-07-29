@@ -12,7 +12,7 @@ import requests
 
 from fastapi import FastAPI, Request, Response
 from contextlib import asynccontextmanager
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, MenuButtonCommands
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -490,6 +490,15 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"⚙️ Dùng /cookie để cập nhật"
     )
 
+async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "📖 Hướng dẫn sử dụng:\n\n"
+        "1️⃣ Gửi link Shopee hoặc Lazada → Bot tự động chuyển affiliate\n"
+        "2️⃣ /cookie → Menu quản lý cookie Shopee & Lazada\n"
+        "3️⃣ /status → Xem trạng thái cookie\n\n"
+        "💡 Tip: Bấm nút ☰ Menu góc trái để xem nhanh các lệnh"
+    )
+
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("🟠 Cập nhật Cookie Shopee", callback_data="menu_shopee")],
@@ -606,8 +615,9 @@ def build_application():
     )
 
     app.add_handler(CommandHandler("start", cmd_start))
-    app.add_handler(CommandHandler("cookie", cmd_cookie))
     app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CommandHandler("cookie", cmd_cookie))
     app.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
     app.add_handler(shopee_conv)
     app.add_handler(lazada_conv)
@@ -633,6 +643,19 @@ async def lifespan(app: FastAPI):
         tg_app = build_application()
         await tg_app.initialize()
         await tg_app.start()
+
+        # Set bot commands menu
+        try:
+            await tg_app.bot.set_my_commands([
+                BotCommand("start", "Bắt đầu"),
+                BotCommand("status", "Trạng thái bot"),
+                BotCommand("cookie", "Quản lý cookie"),
+                BotCommand("help", "Hướng dẫn"),
+            ])
+            await tg_app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+            logger.info("Menu commands da thiet lap")
+        except Exception as e:
+            logger.error(f"Loi thiet lap menu: {e}")
 
         webhook_url = None
         if RENDER_EXTERNAL_URL:

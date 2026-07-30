@@ -153,6 +153,66 @@ def is_third_party_host(url):
 
 
 # ══════════════════════════════════════════════════════════════
+# TEXT FORMATTER (giữ nguyên URL)
+# ══════════════════════════════════════════════════════════════
+
+_URL_PATTERNS = [
+    r'https?://[^\s<>"{}|\\^`\[\]]+',
+    r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
+    r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\\^`\[\]]*',
+    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\\^`\[\]]*',
+]
+_URL_RE = re.compile('|'.join(_URL_PATTERNS))
+
+
+def format_text(text):
+    """
+    Định dạng lại văn bản đầu vào:
+    1. Thay thế 🔥 hoặc số thứ tự đầu dòng thành 📌
+    2. Thay thế ◼️, ✦, •, ► thành '- '
+    3. Thay từ ngữ: tối đa -> max, cho đơn từ/đơn từ/từ -> /
+    4. Dòng có 📌: lowercase + title case (giữ nguyên URL)
+    """
+    lines = text.split('\n')
+    result = []
+    for line in lines:
+        stripped = line.lstrip()
+        leading = line[:len(line) - len(stripped)]
+
+        # 1. Thay thế 🔥 hoặc số thứ tự đầu dòng thành 📌
+        stripped = re.sub(r'^(?:\s*(?:🔥+|[0-9]+[.\)]))\s*', '📌', stripped)
+
+        # 2. Thay thế các dấu ◼️, ✦, •, ► thành '- '
+        stripped = re.sub(r'^(?:◼️|[✦•►])\s*', '- ', stripped)
+
+        # 3. Thay thế từ ngữ (ưu tiên cụm dài trước)
+        stripped = re.sub(r'(?<!\S)cho đơn từ(?!\S)', '/', stripped)
+        stripped = re.sub(r'(?<!\S)đơn từ(?!\S)', '/', stripped)
+        stripped = re.sub(r'(?<!\S)tối đa(?!\S)', 'max', stripped)
+        stripped = re.sub(r'(?<!\S)từ(?!\S)', '/', stripped)
+
+        # 4. Dòng bắt đầu bằng 📌: lowercase + title case, GIỮ NGUYÊN URL
+        if stripped.startswith('📌'):
+            rest = stripped[1:]
+            urls_found = []
+
+            def _url_placeholder(m):
+                urls_found.append(m.group(0))
+                return f"\x00URL{len(urls_found) - 1}\x00"
+
+            rest_ph = _URL_RE.sub(_url_placeholder, rest)
+            transformed = rest_ph.lower().title()
+
+            for i, url in enumerate(urls_found):
+                transformed = transformed.replace(f"\x00Url{i}\x00", url)
+
+            stripped = f'📌{transformed}'
+
+        result.append(leading + stripped)
+    return '\n'.join(result)
+
+
+# ══════════════════════════════════════════════════════════════
 # EXTRACT URLS (Shopee + Lazada + Third-party)
 # ══════════════════════════════════════════════════════════════
 
@@ -518,6 +578,9 @@ def convert_single_lazada(target_url):
 # ══════════════════════════════════════════════════════════════
 
 def process_text(text):
+    # Định dạng lại văn bản trước khi xử lý link
+    text = format_text(text)
+
     urls = extract_all_urls_with_positions(text)
     if not urls:
         return None, None

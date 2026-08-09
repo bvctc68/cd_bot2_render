@@ -49,9 +49,9 @@ try:
     if REDIS_URL:
         redis_client = redis_lib.from_url(REDIS_URL, decode_responses=True)
         redis_client.ping()
-        logger.info("✅ Redis connected")
+        logger.info("Redis connected")
 except Exception as e:
-    logger.warning(f"⚠️ Redis not available: {e}")
+    logger.warning(f"Redis not available: {e}")
     redis_client = None
 
 LAZADA_USER_TOKEN = os.environ.get("LAZADA_USER_TOKEN", "")
@@ -85,7 +85,7 @@ LAZ_TRACKING_PARAMS = {
     '__wml_data_prefetch', 'web_view_type', 'e',
 }
 
-TRAILING_PUNCT = '.,;:!?)]}'"'
+TRAILING_PUNCT = '.,;:!?)]}\'"'
 
 # ══════════════════════════════════════════════════════════════
 # THIRD-PARTY SHORT DOMAINS
@@ -97,7 +97,7 @@ THIRD_PARTY_DOMAINS = [
 ]
 
 THIRD_PARTY_PATTERN = re.compile(
-    r'https?://(?:' + '|'.join(re.escape(d) for d in THIRD_PARTY_DOMAINS) + r')/[^\s<>"{}|\^`\[\]]+',
+    r'https?://(?:' + '|'.join(re.escape(d) for d in THIRD_PARTY_DOMAINS) + r')/[^\s<>"{}|\\^`\[\]]+',
     re.IGNORECASE,
 )
 
@@ -193,10 +193,10 @@ def is_third_party_host(url):
 # ══════════════════════════════════════════════════════════════
 
 _URL_PATTERNS = [
-    r'https?://[^\s<>"{}|\^`\[\]]+',
-    r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\^`\[\]]*',
-    r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\^`\[\]]*',
-    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\^`\[\]]*',
+    r'https?://[^\s<>"{}|\\^`\[\]]+',
+    r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
+    r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\\^`\[\]]*',
+    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\\^`\[\]]*',
 ]
 _URL_RE = re.compile('|'.join(_URL_PATTERNS))
 
@@ -221,13 +221,13 @@ def format_text(text):
 
             def _url_placeholder(m):
                 urls_found.append(m.group(0))
-                return f"\x00URL{len(urls_found) - 1}\x00"
+                return f"__URL_{len(urls_found) - 1}__"
 
             rest_ph = _URL_RE.sub(_url_placeholder, rest)
             transformed = rest_ph.lower().title()
 
             for i, url in enumerate(urls_found):
-                transformed = transformed.replace(f"\x00Url{i}\x00", url)
+                transformed = transformed.replace(f"__Url_{i}__", url)
 
             stripped = f'📌{transformed}'
 
@@ -243,7 +243,7 @@ def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
-    for m in re.finditer(r'https?://[^\s<>"{}|\^`\[\]]+', text, re.I):
+    for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
         if s in occupied:
@@ -269,7 +269,7 @@ def extract_all_urls_with_positions(text):
         for i in range(s, e): occupied.add(i)
 
     for m in re.finditer(
-        r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\^`\[\]]*',
+        r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
         text, re.I
     ):
         s, e = m.start(), m.end()
@@ -407,12 +407,12 @@ def convert_shopee_links(links):
 def find_js_redirect(body):
     body = body.decode('utf-8', errors='ignore') if isinstance(body, bytes) else body
     patterns = [
-        r'window\.location\.href\s*=\s*["']([^"']+)["']',
-        r'window\.location\.replace\(["']([^"']+)["']',
-        r'window\.location\s*=\s*["']([^"']+)["']',
-        r'location\.href\s*=\s*["']([^"']+)["']',
+        r'window\.location\.href\s*=\s*["\']([^"\']+)["\']',
+        r'window\.location\.replace\(["\']([^"\']+)["\']',
+        r'window\.location\s*=\s*["\']([^"\']+)["\']',
+        r'location\.href\s*=\s*["\']([^"\']+)["\']',
         r'<meta[^>]+refresh[^>]+url=([^"\s>]+)',
-        r'data-redirect=['"]([^'"]+)['"]',
+        r'data-redirect=[\'"]([^\'"]+)[\'"]',
     ]
     for p in patterns:
         m = re.search(p, body, re.I)

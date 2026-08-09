@@ -48,7 +48,7 @@ COOKIE_FILE = "cookies.json"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36"
 )
 
 SSL_CTX = ssl.create_default_context()
@@ -392,7 +392,7 @@ def convert_shopee_links(links):
 
 
 # ══════════════════════════════════════════════════════════════
-# LAZADA RESOLVE + CONVERT
+# LAZADA RESOLVE + CONVERT  [ĐÃ SỬA]
 # ══════════════════════════════════════════════════════════════
 
 def find_js_redirect(body):
@@ -490,6 +490,9 @@ def resolve_lazada_destination(raw_url):
     return url
 
 def clean_lazada_tracking(url):
+    """
+    Chỉ xóa tracking params của người chia sẻ trước đó.
+    """
     try:
         parsed = urllib.parse.urlparse(url)
         qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -500,47 +503,72 @@ def clean_lazada_tracking(url):
     except:
         return url
 
-def simplify_lazada_url(url):
-    try:
-        parsed = urllib.parse.urlparse(url)
-        path = re.sub(r'/products/pdp-i', '/i', parsed.path)
-        path = re.sub(r'/products/i', '/i', path)
-        return urllib.parse.urlunparse(parsed._replace(path=path))
-    except:
-        return url
-
-def clean_output_url(url):
-    return url.split('?')[0] if url else url
-
-def sign_lazada(params, secret):
-    s = "".join([f"{k}{v}" for k, v in sorted(params.items())])
-    raw = secret + s + secret
-    return hmac.new(secret.encode('utf-8'), raw.encode('utf-8'), hashlib.sha256).hexdigest().upper()
-
 def convert_lazada_dashboard(jump_url):
     cookie = get_cookie("lazada")
     if not cookie:
+        logger.warning("[Lazada] Cookie missing")
         return None
-    payload = json.dumps({"jumpUrl": jump_url, "subIdTemplateKey": ""}).encode()
-    req = urllib.request.Request(
-        LAZADA_DASHBOARD_API,
-        data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "Cookie": cookie,
-            "Referer": "https://adsense.lazada.vn/",
-            "Origin": "https://adsense.lazada.vn",
-            "User-Agent": USER_AGENT,
-        }
-    )
+
+    payload = {
+        "jumpUrl": jump_url,
+        "subIdTemplateKey": ""
+    }
+
+    headers = {
+        "Content-Type": "application/json",
+        "Cookie": cookie.strip(),
+        "Referer": "https://adsense.lazada.vn/index.htm",
+        "Origin": "https://adsense.lazada.vn",
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "vi,en-US;q=0.9,en;q=0.8,ko;q=0.7",
+        "bx-v": "2.5.36",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Priority": "u=1, i",
+        "Sec-Ch-Ua": '"Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"Windows"',
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin",
+    }
+
+    logger.info(f"[Lazada Dashboard] Request URL: {LAZADA_DASHBOARD_API}")
+    logger.info(f"[Lazada Dashboard] Payload: {json.dumps(payload)}")
+    logger.info(f"[Lazada Dashboard] Cookie length: {len(cookie)}")
+
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode())
-            if data.get("success") and data.get("resultCode") == 1:
-                return data.get("data")
+        resp = requests.post(
+            LAZADA_DASHBOARD_API,
+            headers=headers,
+            json=payload,
+            timeout=20,
+        )
+        logger.info(f"[Lazada Dashboard] Status: {resp.status_code}")
+        logger.info(f"[Lazada Dashboard] Response: {resp.text[:800]}")
+
+        data = resp.json()
+
+        if data.get("success") and data.get("resultCode") == 1:
+            deep = data.get("data", {}).get("deepLink", "")
+            short = data.get("data", {}).get("shortLink", "")
+            logger.info(f"[Lazada Dashboard] deepLink: {deep[:200]}")
+            logger.info(f"[Lazada Dashboard] shortLink: {short}")
+            return data.get("data")
+
+        logger.warning(f"[Lazada Dashboard] API returned unexpected: {data}")
+        return None
+
+    except requests.exceptions.Timeout:
+        logger.error("[Lazada Dashboard] Request TIMEOUT")
+        return None
+    except requests.exceptions.RequestException as e:
+        logger.error(f"[Lazada Dashboard] Request ERROR: {e}")
+        return None
     except Exception as e:
-        logger.error(f"Lazada dashboard error: {e}")
-    return None
+        logger.error(f"[Lazada Dashboard] Unexpected ERROR: {e}")
+        return None
 
 def convert_lazada_openapi(input_value):
     if not LAZADA_USER_TOKEN or not LAZADA_APP_KEY or not LAZADA_APP_SECRET:
@@ -569,10 +597,11 @@ def convert_lazada_openapi(input_value):
 def convert_single_lazada(target_url):
     data = convert_lazada_dashboard(target_url)
     if data and data.get("shortLink"):
-        return clean_output_url(data["shortLink"])
-    link = convert_lazada_openapi(target_url)
-    if link:
-        return clean_output_url(link)
+        # Giữ nguyên toàn bộ shortLink (không cắt ?c=...&t=...)
+        return data["shortLink"].strip()
+    
+    # Nếu Dashboard thất bại, KHÔNG fallback sang Open API để dễ debug
+    logger.warning("[Lazada] Dashboard failed, skipping Open API fallback")
     return None
 
 
@@ -632,7 +661,8 @@ def process_text(text):
     for url in lazada_links:
         dest = resolve_lazada_destination(url)
         if dest:
-            prepared = simplify_lazada_url(clean_lazada_tracking(dest))
+            # [ĐÃ SỬA] Chỉ clean tracking, KHÔNG rút gọn path /products/pdp-i -> /i
+            prepared = clean_lazada_tracking(dest)
             result = convert_single_lazada(prepared)
             if result:
                 lazada_map[url] = result
@@ -648,7 +678,8 @@ def process_text(text):
                 if res:
                     extracted2 = extract_url_param(res)
                     dest = extracted2 or res
-        prepared = simplify_lazada_url(clean_lazada_tracking(dest))
+        # [ĐÃ SỬA] Tương tự, không simplify
+        prepared = clean_lazada_tracking(dest)
         result = convert_single_lazada(prepared)
         if result:
             tp_replace_map[orig] = result
@@ -777,7 +808,7 @@ async def cookie_menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if data == "menu_lazada":
         await query.edit_message_text(
             "🔵 Nhập cookie Lazada Affiliate mới:\n"
-            "(Copy từ DevTools > Application > Cookies > adsense.lazada.vn)\n\n"
+            "(Copy từ DevTools > Network > Cookies > adsense.lazada.vn)\n\n"
             "Gõ /cancel để hủy."
         )
         return "AWAIT_LAZADA"
@@ -817,7 +848,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 "Bot hỗ trợ:\n"
                 "• https://shopee.vn/...\n"
                 "• https://s.shopee.vn/...\n"
-                "• https://www.lazada.vn/...\n"
+               • https://www.lazada.vn/...\n"
                 "• https://s.lazada.vn/...\n"
                 "• https://dealgiare.com/...\n"
                 "• https://thuydeal.site/...\n"

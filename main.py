@@ -465,7 +465,6 @@ def resolve_lazada_destination(raw_url):
 
     return url
 
-# [MOI] Chuyen /i{id}-s{sku}.html thanh /products/pdp-i{id}-s{sku}.html
 def expand_lazada_url(url):
     try:
         parsed = urllib.parse.urlparse(url)
@@ -582,7 +581,11 @@ def convert_lazada_openapi(input_value):
 def convert_single_lazada(target_url):
     data = convert_lazada_dashboard(target_url)
     if data and data.get("shortLink"):
-        return data["shortLink"].strip()
+        short = data["shortLink"].strip()
+        # [DA SUA] Cat bo query params share-source (?c=...&t=...) chi giu lai base URL
+        # Vi du: https://s.lazada.vn/s.M4SVR?c=d&t=p-i3AuxFm-sFLSzkF
+        #        → https://s.lazada.vn/s.M4SVR
+        return short.split('?')[0]
 
     logger.warning("[Lazada] Dashboard failed, skipping Open API fallback")
     return None
@@ -639,7 +642,6 @@ def process_text(text):
         dest = resolve_lazada_destination(url)
         if dest:
             prepared = clean_lazada_tracking(dest)
-            # [MOI] Chuyen /i... thanh /products/pdp-i... truoc khi goi API
             prepared = expand_lazada_url(prepared)
             logger.info(f"[Lazada] Final URL sent to API: {prepared}")
             result = convert_single_lazada(prepared)

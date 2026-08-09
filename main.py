@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════
-# CD BOT 2
+# CD BOT 2  —  Updated: /p command + Redis cookie storage
 # ══════════════════════════════════════════════════════════════
 import os
 import json
@@ -38,6 +38,22 @@ ADMIN_IDS = [
     if x.strip().isdigit()
 ]
 
+# ─── NEW: Kênh đích cho lệnh /p ───
+TARGET_CHANNEL_ID = os.environ.get("TARGET_CHANNEL_ID", "").strip()
+
+# ─── NEW: Redis Key Value (Render) ───
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+redis_client = None
+try:
+    import redis as redis_lib
+    if REDIS_URL:
+        redis_client = redis_lib.from_url(REDIS_URL, decode_responses=True)
+        redis_client.ping()
+        logger.info("✅ Redis connected")
+except Exception as e:
+    logger.warning(f"⚠️ Redis not available: {e}")
+    redis_client = None
+
 LAZADA_USER_TOKEN = os.environ.get("LAZADA_USER_TOKEN", "")
 LAZADA_APP_KEY = os.environ.get("LAZADA_APP_KEY", "")
 LAZADA_APP_SECRET = os.environ.get("LAZADA_APP_SECRET", "")
@@ -69,7 +85,7 @@ LAZ_TRACKING_PARAMS = {
     '__wml_data_prefetch', 'web_view_type', 'e',
 }
 
-TRAILING_PUNCT = '.,;:!?)]}\'"'
+TRAILING_PUNCT = '.,;:!?)]}'"'
 
 # ══════════════════════════════════════════════════════════════
 # THIRD-PARTY SHORT DOMAINS
@@ -81,16 +97,26 @@ THIRD_PARTY_DOMAINS = [
 ]
 
 THIRD_PARTY_PATTERN = re.compile(
-    r'https?://(?:' + '|'.join(re.escape(d) for d in THIRD_PARTY_DOMAINS) + r')/[^\s<>"{}|\\^`\[\]]+',
+    r'https?://(?:' + '|'.join(re.escape(d) for d in THIRD_PARTY_DOMAINS) + r')/[^\s<>"{}|\^`\[\]]+',
     re.IGNORECASE,
 )
 
 
 # ══════════════════════════════════════════════════════════════
-# COOKIE STORAGE
+# COOKIE STORAGE  —  Redis first, file fallback
 # ══════════════════════════════════════════════════════════════
 
+REDIS_COOKIE_KEY = "affiliate:cookies"
+
 def load_cookies():
+    if redis_client:
+        try:
+            raw = redis_client.get(REDIS_COOKIE_KEY)
+            if raw:
+                return json.loads(raw)
+        except Exception as e:
+            logger.error(f"Redis load cookie error: {e}")
+    # fallback file
     if os.path.exists(COOKIE_FILE):
         try:
             with open(COOKIE_FILE, "r", encoding="utf-8") as f:
@@ -100,6 +126,13 @@ def load_cookies():
     return {"shopee": "", "lazada": ""}
 
 def save_cookies(data):
+    if redis_client:
+        try:
+            redis_client.set(REDIS_COOKIE_KEY, json.dumps(data, ensure_ascii=False))
+            return
+        except Exception as e:
+            logger.error(f"Redis save cookie error: {e}")
+    # fallback file
     try:
         with open(COOKIE_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -160,10 +193,10 @@ def is_third_party_host(url):
 # ══════════════════════════════════════════════════════════════
 
 _URL_PATTERNS = [
-    r'https?://[^\s<>"{}|\\^`\[\]]+',
-    r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
-    r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\\^`\[\]]*',
-    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\\^`\[\]]*',
+    r'https?://[^\s<>"{}|\^`\[\]]+',
+    r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\^`\[\]]*',
+    r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\^`\[\]]*',
+    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\^`\[\]]*',
 ]
 _URL_RE = re.compile('|'.join(_URL_PATTERNS))
 
@@ -210,7 +243,7 @@ def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
-    for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
+    for m in re.finditer(r'https?://[^\s<>"{}|\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
         if s in occupied:
@@ -236,7 +269,7 @@ def extract_all_urls_with_positions(text):
         for i in range(s, e): occupied.add(i)
 
     for m in re.finditer(
-        r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
+        r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\^`\[\]]*',
         text, re.I
     ):
         s, e = m.start(), m.end()
@@ -374,12 +407,12 @@ def convert_shopee_links(links):
 def find_js_redirect(body):
     body = body.decode('utf-8', errors='ignore') if isinstance(body, bytes) else body
     patterns = [
-        r'window\.location\.href\s*=\s*["\']([^"\']+)["\']',
-        r'window\.location\.replace\(["\']([^"\']+)["\']',
-        r'window\.location\s*=\s*["\']([^"\']+)["\']',
-        r'location\.href\s*=\s*["\']([^"\']+)["\']',
+        r'window\.location\.href\s*=\s*["']([^"']+)["']',
+        r'window\.location\.replace\(["']([^"']+)["']',
+        r'window\.location\s*=\s*["']([^"']+)["']',
+        r'location\.href\s*=\s*["']([^"']+)["']',
         r'<meta[^>]+refresh[^>]+url=([^"\s>]+)',
-        r'data-redirect=[\'"]([^\'"]+)[\'"]',
+        r'data-redirect=['"]([^'"]+)['"]',
     ]
     for p in patterns:
         m = re.search(p, body, re.I)
@@ -582,9 +615,6 @@ def convert_single_lazada(target_url):
     data = convert_lazada_dashboard(target_url)
     if data and data.get("shortLink"):
         short = data["shortLink"].strip()
-        # [DA SUA] Cat bo query params share-source (?c=...&t=...) chi giu lai base URL
-        # Vi du: https://s.lazada.vn/s.M4SVR?c=d&t=p-i3AuxFm-sFLSzkF
-        #        → https://s.lazada.vn/s.M4SVR
         return short.split('?')[0]
 
     logger.warning("[Lazada] Dashboard failed, skipping Open API fallback")
@@ -714,6 +744,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "* Lazada: link dai, s.lazada.vn, c.lazada.vn\n"
         "* Link rut gon: dealgiare.com, thuydeal.site, nghien.co\n"
         "* Text kem nhieu link\n\n"
+        "📢 /p <noi dung>  —  Chuyen doi va gui vao kenh\n"
         "⚙️ /cookie — Quan ly cookie\n"
         "ℹ️ /status — Xem trang thai"
     )
@@ -723,11 +754,15 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     shopee_ok = "✅ Co" if cookies.get("shopee") else "❌ Chua co"
     lazada_ok = "✅ Co" if cookies.get("lazada") else "❌ Chua co"
     env_laz = "✅ Co" if (LAZADA_APP_KEY and LAZADA_APP_SECRET) else "❌ Thieu"
+    redis_ok = "✅ Co" if redis_client else "❌ Khong"
+    channel_ok = "✅ Co" if TARGET_CHANNEL_ID else "❌ Chua co"
     await update.message.reply_text(
         f"📊 Trang thai bot\n\n"
         f"🟠 Cookie Shopee: {shopee_ok}\n"
         f"🔵 Cookie Lazada Dashboard: {lazada_ok}\n"
-        f"🔧 Lazada Open API: {env_laz}\n\n"
+        f"🔧 Lazada Open API: {env_laz}\n"
+        f"🗄️ Redis Storage: {redis_ok}\n"
+        f"📢 Target Channel: {channel_ok}\n\n"
         f"⚙️ Dung /cookie de cap nhat"
     )
 
@@ -735,10 +770,59 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "📖 Huong dan su dung:\n\n"
         "1️⃣ Gui link Shopee hoac Lazada → Bot tu dong chuyen affiliate\n"
-        "2️⃣ /cookie → Menu quan ly cookie Shopee & Lazada\n"
-        "3️⃣ /status → Xem trang thai cookie\n\n"
+        "2️⃣ /p <noi dung> → Chuyen doi va dang vao kenh Telegram\n"
+        "3️⃣ /cookie → Menu quan ly cookie Shopee & Lazada\n"
+        "4️⃣ /status → Xem trang thai cookie\n\n"
         "💡 Tip: Bam nut ☰ Menu goc trai de xem nhanh cac lenh"
     )
+
+# ─── NEW: Lệnh /p ───
+async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text or ""
+    # Bỏ /p (hoặc /p@botname) và khoảng trắng đầu, giữ nguyên nội dung còn lại
+    m = re.match(r'/p(?:@\w+)?\s+(.*)', text, re.DOTALL)
+    if not m:
+        await update.message.reply_text(
+            "❌ Vui lòng nhập nội dung sau /p\n"
+            "Ví dụ: `/p ⚡️ Deal hot...`",
+            parse_mode='Markdown'
+        )
+        return
+
+    content = m.group(1)
+    result, error = process_text(content)
+
+    if result is None:
+        if error:
+            await update.message.reply_text(error)
+        else:
+            await update.message.reply_text(
+                "❌ Khong tim thay link Shopee/Lazada hop le.\n\n"
+                "Bot ho tro:\n"
+                "* https://shopee.vn/...\n"
+                "* https://s.shopee.vn/...\n"
+                "* https://www.lazada.vn/...\n"
+                "* https://s.lazada.vn/...\n"
+                "* https://dealgiare.com/...\n"
+                "* https://thuydeal.site/...\n"
+                "* https://nghien.co/..."
+            )
+        return
+
+    if not TARGET_CHANNEL_ID:
+        await update.message.reply_text("❌ Chua cau hinh TARGET_CHANNEL_ID trong Environment Variables.")
+        return
+
+    try:
+        await ctx.bot.send_message(
+            chat_id=TARGET_CHANNEL_ID,
+            text=result,
+            disable_web_page_preview=False
+        )
+        await update.message.reply_text("✅ Da gui ket qua vao kenh thanh cong!")
+    except Exception as e:
+        logger.error(f"[cmd_post] Gui kenh loi: {e}")
+        await update.message.reply_text(f"❌ Gui kenh that bai: {e}")
 
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     keyboard = [
@@ -860,6 +944,7 @@ def build_application():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CommandHandler("p", cmd_post))          # ← NEW
     app.add_handler(CommandHandler("cookie", cmd_cookie))
     app.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
     app.add_handler(shopee_conv)
@@ -891,6 +976,7 @@ async def lifespan(app: FastAPI):
             await tg_app.bot.set_my_commands([
                 BotCommand("start", "Bat dau"),
                 BotCommand("status", "Trang thai bot"),
+                BotCommand("p", "Chuyen doi va dang kenh"),
                 BotCommand("cookie", "Quan ly cookie"),
                 BotCommand("help", "Huong dan"),
             ])
@@ -926,7 +1012,7 @@ api = FastAPI(lifespan=lifespan)
 
 @api.get("/")
 def health():
-    return {"status": "ok", "bot": "running"}
+    return {"status": "ok", "bot": "running", "redis": bool(redis_client)}
 
 @api.post("/webhook")
 async def webhook(request: Request):

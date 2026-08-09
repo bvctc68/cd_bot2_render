@@ -156,7 +156,7 @@ def is_third_party_host(url):
 
 
 # ══════════════════════════════════════════════════════════════
-# TEXT FORMATTER (giữ nguyên URL)
+# TEXT FORMATTER (giu nguyen URL)
 # ══════════════════════════════════════════════════════════════
 
 _URL_PATTERNS = [
@@ -170,11 +170,11 @@ _URL_RE = re.compile('|'.join(_URL_PATTERNS))
 
 def format_text(text):
     """
-    Định dạng lại văn bản đầu vào:
-    1. Thay thế 🔥 hoặc số thứ tự đầu dòng thành 📌
-    2. Thay thế ◼️, ✦, •, ► thành '- '
-    3. Thay từ ngữ: tối đa -> max, cho đơn từ/đơn từ/từ -> /
-    4. Dòng có 📌: lowercase + title case (giữ nguyên URL)
+    Dinh dang lai van ban dau vao:
+    1. Thay the 🔥 hoac so thu tu dau dong thanh 📌
+    2. Thay the ◼️, ✦, •, ► thanh '- '
+    3. Thay tu ngu: toi da -> max, cho don tu/don tu/tu -> /
+    4. Dong co 📌: lowercase + title case (giu nguyen URL)
     """
     lines = text.split('\n')
     result = []
@@ -182,19 +182,19 @@ def format_text(text):
         stripped = line.lstrip()
         leading = line[:len(line) - len(stripped)]
 
-        # 1. Thay thế 🔥 hoặc số thứ tự đầu dòng thành 📌
+        # 1. Thay the 🔥 hoac so thu tu dau dong thanh 📌
         stripped = re.sub(r'^(?:\s*(?:🔥+|[0-9]+[.\)]))\s*', '📌', stripped)
 
-        # 2. Thay thế các dấu ◼️, ✦, •, ► thành '- '
+        # 2. Thay the cac dau ◼️, ✦, •, ► thanh '- '
         stripped = re.sub(r'^(?:◼️|[✦•►])\s*', '- ', stripped)
 
-        # 3. Thay thế từ ngữ (ưu tiên cụm dài trước)
-        stripped = re.sub(r'(?<!\S)cho đơn từ(?!\S)', '/', stripped)
-        stripped = re.sub(r'(?<!\S)đơn từ(?!\S)', '/', stripped)
-        stripped = re.sub(r'(?<!\S)tối đa(?!\S)', 'max', stripped)
-        stripped = re.sub(r'(?<!\S)từ(?!\S)', '/', stripped)
+        # 3. Thay the tu ngu (uu tien cum dai truoc)
+        stripped = re.sub(r'(?<!\S)cho don tu(?!\S)', '/', stripped)
+        stripped = re.sub(r'(?<!\S)don tu(?!\S)', '/', stripped)
+        stripped = re.sub(r'(?<!\S)toi da(?!\S)', 'max', stripped)
+        stripped = re.sub(r'(?<!\S)tu(?!\S)', '/', stripped)
 
-        # 4. Dòng bắt đầu bằng 📌: lowercase + title case, GIỮ NGUYÊN URL
+        # 4. Dong bat dau bang 📌: lowercase + title case, GIU NGUYEN URL
         if stripped.startswith('📌'):
             rest = stripped[1:]
             urls_found = []
@@ -223,7 +223,7 @@ def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
-    # 1. URLs có scheme - tất cả loại
+    # 1. URLs co scheme - tat ca loai
     for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
@@ -239,7 +239,7 @@ def extract_all_urls_with_positions(text):
             results.append((s, e, url, 'third_party'))
             for i in range(s, e): occupied.add(i)
 
-    # 2. Không scheme - Lazada
+    # 2. Khong scheme - Lazada
     for m in re.finditer(
         r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)(?:[/\w\-\.?=&%@:;+]*)?',
         text, re.I
@@ -250,7 +250,7 @@ def extract_all_urls_with_positions(text):
         results.append((s, e, 'https://' + m.group(), 'lazada'))
         for i in range(s, e): occupied.add(i)
 
-    # 3. Không scheme - Shopee
+    # 3. Khong scheme - Shopee
     for m in re.finditer(
         r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
         text, re.I
@@ -270,8 +270,8 @@ def extract_all_urls_with_positions(text):
 
 def resolve_third_party_link(raw_url):
     """
-    Follow redirect link rút gọn bên thứ ba để lấy URL đích.
-    Trả về (dest_url, platform) với platform = 'shopee' | 'lazada' | None
+    Follow redirect link rut gon ben thu ba de lay URL dich.
+    Tra ve (dest_url, platform) voi platform = 'shopee' | 'lazada' | None
     """
     url = normalize_link_for_api(raw_url)
     logger.info(f"[ThirdParty] Resolving: {url}")
@@ -309,7 +309,7 @@ def resolve_third_party_link(raw_url):
             current = urllib.parse.urljoin(current, js_url)
             continue
 
-        # Không còn redirect - check platform
+        # Khong con redirect - check platform
         final = current
         final_host = urllib.parse.urlparse(final).netloc.lower()
 
@@ -320,7 +320,7 @@ def resolve_third_party_link(raw_url):
             logger.info(f"[ThirdParty] → Lazada: {final[:80]}")
             return final, 'lazada'
 
-        # Thử tìm JS redirect trong body lần nữa (nếu có)
+        # Thu tim JS redirect trong body lan nua (neu co)
         js_url2 = find_js_redirect(resp.text)
         if js_url2 and js_url2.startswith('http'):
             result2 = fetch_with_requests(js_url2)
@@ -392,7 +392,7 @@ def convert_shopee_links(links):
 
 
 # ══════════════════════════════════════════════════════════════
-# LAZADA RESOLVE + CONVERT  [ĐÃ SỬA]
+# LAZADA RESOLVE + CONVERT  [DA SUA]
 # ══════════════════════════════════════════════════════════════
 
 def find_js_redirect(body):
@@ -491,7 +491,7 @@ def resolve_lazada_destination(raw_url):
 
 def clean_lazada_tracking(url):
     """
-    Chỉ xóa tracking params của người chia sẻ trước đó.
+    Chi xoa tracking params cua nguoi chia se truoc do.
     """
     try:
         parsed = urllib.parse.urlparse(url)
@@ -597,10 +597,10 @@ def convert_lazada_openapi(input_value):
 def convert_single_lazada(target_url):
     data = convert_lazada_dashboard(target_url)
     if data and data.get("shortLink"):
-        # Giữ nguyên toàn bộ shortLink (không cắt ?c=...&t=...)
+        # Giu nguyen toan bo shortLink (khong cat ?c=...&t=...)
         return data["shortLink"].strip()
-    
-    # Nếu Dashboard thất bại, KHÔNG fallback sang Open API để dễ debug
+
+    # Neu Dashboard that bai, KHONG fallback sang Open API de de debug
     logger.warning("[Lazada] Dashboard failed, skipping Open API fallback")
     return None
 
@@ -610,14 +610,14 @@ def convert_single_lazada(target_url):
 # ══════════════════════════════════════════════════════════════
 
 def process_text(text):
-    # Định dạng lại văn bản trước khi xử lý link
+    # Dinh dang lai van ban truoc khi xu ly link
     text = format_text(text)
 
     urls = extract_all_urls_with_positions(text)
     if not urls:
         return None, None
 
-    # Phân loại
+    # Phan loai
     shopee_links = []
     lazada_links = []
     third_party_links = []
@@ -638,37 +638,37 @@ def process_text(text):
     for tp_url in third_party_links:
         dest, platform = resolve_third_party_link(tp_url)
         if not dest:
-            third_party_failed[tp_url] = "Không resolve được link"
+            third_party_failed[tp_url] = "Khong resolve duoc link"
         elif platform == 'shopee':
             third_party_shopee.append((tp_url, dest))
         elif platform == 'lazada':
             third_party_lazada.append((tp_url, dest))
         else:
-            third_party_failed[tp_url] = f"Không phải Shopee/Lazada: {dest[:60]}"
+            third_party_failed[tp_url] = f"Khong phai Shopee/Lazada: {dest[:60]}"
 
-    # Convert Shopee (trực tiếp + từ third-party)
+    # Convert Shopee (truc tiep + tu third-party)
     all_shopee_links = shopee_links + [item[1] for item in third_party_shopee]
     shopee_map = convert_shopee_links(all_shopee_links) if all_shopee_links else {}
 
-    # Build map từ original third-party URL → affiliate
+    # Build map tu original third-party URL → affiliate
     tp_replace_map = {}
     for orig, dest in third_party_shopee:
         if dest in shopee_map:
             tp_replace_map[orig] = shopee_map[dest]
 
-    # Convert Lazada (trực tiếp + từ third-party)
+    # Convert Lazada (truc tiep + tu third-party)
     lazada_map = {}
     for url in lazada_links:
         dest = resolve_lazada_destination(url)
         if dest:
-            # [ĐÃ SỬA] Chỉ clean tracking, KHÔNG rút gọn path /products/pdp-i -> /i
+            # [DA SUA] Chi clean tracking, KHONG rut gon path /products/pdp-i -> /i
             prepared = clean_lazada_tracking(dest)
             result = convert_single_lazada(prepared)
             if result:
                 lazada_map[url] = result
 
     for orig, dest in third_party_lazada:
-        # Nếu là c.lazada.vn → trích URL đích
+        # Neu la c.lazada.vn → trich URL dich
         if re.match(r'https?://c\.lazada\.vn/t/', dest, re.I):
             extracted = extract_url_param(dest)
             if extracted:
@@ -678,21 +678,21 @@ def process_text(text):
                 if res:
                     extracted2 = extract_url_param(res)
                     dest = extracted2 or res
-        # [ĐÃ SỬA] Tương tự, không simplify
+        # [DA SUA] Tuong tu, khong simplify
         prepared = clean_lazada_tracking(dest)
         result = convert_single_lazada(prepared)
         if result:
             tp_replace_map[orig] = result
         else:
-            third_party_failed[orig] = "Không chuyển đổi được Lazada"
+            third_party_failed[orig] = "Khong chuyen doi duoc Lazada"
 
     # Merge maps
     final_replace_map = {}
-    final_replace_map.update(shopee_map)      # Shopee trực tiếp
-    final_replace_map.update(lazada_map)      # Lazada trực tiếp
+    final_replace_map.update(shopee_map)      # Shopee truc tiep
+    final_replace_map.update(lazada_map)      # Lazada truc tiep
     final_replace_map.update(tp_replace_map)  # Third-party
 
-    # Nếu chỉ có 1 URL và text chỉ có URL → trả link thuần
+    # Neu chi co 1 URL va text chi co URL → tra link thuan
     if len(urls) == 1:
         raw_url = urls[0][2]
         typ = urls[0][3]
@@ -701,22 +701,22 @@ def process_text(text):
         if clean_input == raw_in_text or clean_input == raw_url or clean_input == raw_url.replace('https://', ''):
             if raw_url in final_replace_map:
                 return final_replace_map[raw_url], None
-            return None, "❌ Không thể chuyển đổi link."
+            return None, "❌ Khong the chuyen doi link."
 
-    # Nhiều URL hoặc có text kèm → build lại text
+    # Nhieu URL hoac co text kem → build lai text
     parts = []
     last_end = 0
     for start, end, raw_url, typ in urls:
         parts.append(text[last_end:start])
-        parts.append(final_replace_map.get(raw_url, "❌ lỗi"))
+        parts.append(final_replace_map.get(raw_url, "❌ loi"))
         last_end = end
     parts.append(text[last_end:])
 
     result_text = ''.join(parts)
 
-    # Thêm thông báo lỗi nếu có
+    # Them thong bao loi neu co
     if third_party_failed:
-        error_lines = ["\n\n⚠️ Một số link không xử lý được:"]
+        error_lines = ["\n\n⚠️ Mot so link khong xu ly duoc:"]
         for url, reason in third_party_failed.items():
             error_lines.append(f"• {url[:50]}... → {reason}")
         result_text += "\n".join(error_lines)
@@ -730,48 +730,48 @@ def process_text(text):
 
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "👋 Chào mừng!\n\n"
-        "Gửi link Shopee hoặc Lazada, bot sẽ chuyển thành link affiliate! 🚀\n\n"
-        "Hỗ trợ:\n"
+        "👋 Chao mung!\n\n"
+        "Gui link Shopee hoac Lazada, bot se chuyen thanh link affiliate! 🚀\n\n"
+        "Ho tro:\n"
         "• Shopee: shopee.vn, s.shopee.vn, shp.ee\n"
-        "• Lazada: link dài, s.lazada.vn, c.lazada.vn\n"
-        "• Link rút gọn: dealgiare.com, thuydeal.site, nghien.co\n"
-        "• Text kèm nhiều link\n\n"
-        "⚙️ /cookie — Quản lý cookie\n"
-        "ℹ️ /status — Xem trạng thái"
+        "• Lazada: link dai, s.lazada.vn, c.lazada.vn\n"
+        "• Link rut gon: dealgiare.com, thuydeal.site, nghien.co\n"
+        "• Text kem nhieu link\n\n"
+        "⚙️ /cookie — Quan ly cookie\n"
+        "ℹ️ /status — Xem trang thai"
     )
 
 async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     cookies = load_cookies()
-    shopee_ok = "✅ Có" if cookies.get("shopee") else "❌ Chưa có"
-    lazada_ok = "✅ Có" if cookies.get("lazada") else "❌ Chưa có"
-    env_laz = "✅ Có" if (LAZADA_APP_KEY and LAZADA_APP_SECRET) else "❌ Thiếu"
+    shopee_ok = "✅ Co" if cookies.get("shopee") else "❌ Chua co"
+    lazada_ok = "✅ Co" if cookies.get("lazada") else "❌ Chua co"
+    env_laz = "✅ Co" if (LAZADA_APP_KEY and LAZADA_APP_SECRET) else "❌ Thieu"
     await update.message.reply_text(
-        f"📊 Trạng thái bot\n\n"
+        f"📊 Trang thai bot\n\n"
         f"🟠 Cookie Shopee: {shopee_ok}\n"
         f"🔵 Cookie Lazada Dashboard: {lazada_ok}\n"
         f"🔧 Lazada Open API: {env_laz}\n\n"
-        f"⚙️ Dùng /cookie để cập nhật"
+        f"⚙️ Dung /cookie de cap nhat"
     )
 
 async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "📖 Hướng dẫn sử dụng:\n\n"
-        "1️⃣ Gửi link Shopee hoặc Lazada → Bot tự động chuyển affiliate\n"
-        "2️⃣ /cookie → Menu quản lý cookie Shopee & Lazada\n"
-        "3️⃣ /status → Xem trạng thái cookie\n\n"
-        "💡 Tip: Bấm nút ☰ Menu góc trái để xem nhanh các lệnh"
+        "📖 Huong dan su dung:\n\n"
+        "1️⃣ Gui link Shopee hoac Lazada → Bot tu dong chuyen affiliate\n"
+        "2️⃣ /cookie → Menu quan ly cookie Shopee & Lazada\n"
+        "3️⃣ /status → Xem trang thai cookie\n\n"
+        "💡 Tip: Bam nut ☰ Menu goc trai de xem nhanh cac lenh"
     )
 
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     keyboard = [
-        [InlineKeyboardButton("🟠 Cập nhật Cookie Shopee", callback_data="menu_shopee")],
-        [InlineKeyboardButton("🔵 Cập nhật Cookie Lazada", callback_data="menu_lazada")],
-        [InlineKeyboardButton("👀 Xem cookie hiện tại", callback_data="view_cookie")],
-        [InlineKeyboardButton("🗑️ Xóa tất cả cookie", callback_data="clear_all")],
+        [InlineKeyboardButton("🟠 Cap nhat Cookie Shopee", callback_data="menu_shopee")],
+        [InlineKeyboardButton("🔵 Cap nhat Cookie Lazada", callback_data="menu_lazada")],
+        [InlineKeyboardButton("👀 Xem cookie hien tai", callback_data="view_cookie")],
+        [InlineKeyboardButton("🗑️ Xoa tat ca cookie", callback_data="clear_all")],
     ]
     await update.message.reply_text(
-        "⚙️ Quản lý cookie affiliate:",
+        "⚙️ Quan ly cookie affiliate:",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
@@ -785,7 +785,7 @@ async def cookie_menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         shopee = cookies.get("shopee", "")
         lazada = cookies.get("lazada", "")
         text = (
-            f"👀 Cookie hiện tại:\n\n"
+            f"👀 Cookie hien tai:\n\n"
             f"🟠 Shopee:\n{shopee[:100]}{'...' if len(shopee) > 100 else ''}\n\n"
             f"🔵 Lazada:\n{lazada[:100]}{'...' if len(lazada) > 100 else ''}"
         )
@@ -794,45 +794,45 @@ async def cookie_menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     if data == "clear_all":
         save_cookies({"shopee": "", "lazada": ""})
-        await query.edit_message_text("🗑️ Đã xóa tất cả cookie.")
+        await query.edit_message_text("🗑️ Da xoa tat ca cookie.")
         return
 
     if data == "menu_shopee":
         await query.edit_message_text(
-            "🟠 Nhập cookie Shopee Affiliate mới:\n"
-            "(Copy từ DevTools > Network > cookie header)\n\n"
-            "Gõ /cancel để hủy."
+            "🟠 Nhap cookie Shopee Affiliate moi:\n"
+            "(Copy tu DevTools > Network > cookie header)\n\n"
+            "Go /cancel de huy."
         )
         return "AWAIT_SHOPEE"
 
     if data == "menu_lazada":
         await query.edit_message_text(
-            "🔵 Nhập cookie Lazada Affiliate mới:\n"
-            "(Copy từ DevTools > Network > Cookies > adsense.lazada.vn)\n\n"
-            "Gõ /cancel để hủy."
+            "🔵 Nhap cookie Lazada Affiliate moi:\n"
+            "(Copy tu DevTools > Network > Cookies > adsense.lazada.vn)\n\n"
+            "Go /cancel de huy."
         )
         return "AWAIT_LAZADA"
 
 async def received_shopee_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     if text == "/cancel":
-        await update.message.reply_text("Đã hủy.")
+        await update.message.reply_text("Da huy.")
         return ConversationHandler.END
     set_cookie("shopee", text)
-    await update.message.reply_text("✅ Đã cập nhật cookie Shopee!")
+    await update.message.reply_text("✅ Da cap nhat cookie Shopee!")
     return ConversationHandler.END
 
 async def received_lazada_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     if text == "/cancel":
-        await update.message.reply_text("Đã hủy.")
+        await update.message.reply_text("Da huy.")
         return ConversationHandler.END
     set_cookie("lazada", text)
-    await update.message.reply_text("✅ Đã cập nhật cookie Lazada!")
+    await update.message.reply_text("✅ Da cap nhat cookie Lazada!")
     return ConversationHandler.END
 
 async def cancel_conv(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Đã hủy.")
+    await update.message.reply_text("Da huy.")
     return ConversationHandler.END
 
 async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -844,15 +844,15 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(error)
         else:
             await update.message.reply_text(
-                "❌ Không tìm thấy link Shopee/Lazada hợp lệ.\n\n"
-                "Bot hỗ trợ:\n"
-                "• https://shopee.vn/...\n"
-                "• https://s.shopee.vn/...\n"
-               • https://www.lazada.vn/...\n"
-                "• https://s.lazada.vn/...\n"
-                "• https://dealgiare.com/...\n"
-                "• https://thuydeal.site/...\n"
-                "• https://nghien.co/..."
+                "❌ Khong tim thay link Shopee/Lazada hop le.\n\n"
+                "Bot ho tro:\n"
+                "* https://shopee.vn/...\n"
+                "* https://s.shopee.vn/...\n"
+                "* https://www.lazada.vn/...\n"
+                "* https://s.lazada.vn/...\n"
+                "* https://dealgiare.com/...\n"
+                "* https://thuydeal.site/...\n"
+                "* https://nghien.co/..."
             )
         return
 
@@ -913,10 +913,10 @@ async def lifespan(app: FastAPI):
         # Set bot commands menu
         try:
             await tg_app.bot.set_my_commands([
-                BotCommand("start", "Bắt đầu"),
-                BotCommand("status", "Trạng thái bot"),
-                BotCommand("cookie", "Quản lý cookie"),
-                BotCommand("help", "Hướng dẫn"),
+                BotCommand("start", "Bat dau"),
+                BotCommand("status", "Trang thai bot"),
+                BotCommand("cookie", "Quan ly cookie"),
+                BotCommand("help", "Huong dan"),
             ])
             await tg_app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
             logger.info("Menu commands da thiet lap")

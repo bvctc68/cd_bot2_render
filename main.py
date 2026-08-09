@@ -169,32 +169,19 @@ _URL_RE = re.compile('|'.join(_URL_PATTERNS))
 
 
 def format_text(text):
-    """
-    Dinh dang lai van ban dau vao:
-    1. Thay the 🔥 hoac so thu tu dau dong thanh 📌
-    2. Thay the ◼️, ✦, •, ► thanh '- '
-    3. Thay tu ngu: toi da -> max, cho don tu/don tu/tu -> /
-    4. Dong co 📌: lowercase + title case (giu nguyen URL)
-    """
     lines = text.split('\n')
     result = []
     for line in lines:
         stripped = line.lstrip()
         leading = line[:len(line) - len(stripped)]
 
-        # 1. Thay the 🔥 hoac so thu tu dau dong thanh 📌
         stripped = re.sub(r'^(?:\s*(?:🔥+|[0-9]+[.\)]))\s*', '📌', stripped)
-
-        # 2. Thay the cac dau ◼️, ✦, •, ► thanh '- '
         stripped = re.sub(r'^(?:◼️|[✦•►])\s*', '- ', stripped)
-
-        # 3. Thay the tu ngu (uu tien cum dai truoc)
         stripped = re.sub(r'(?<!\S)cho don tu(?!\S)', '/', stripped)
         stripped = re.sub(r'(?<!\S)don tu(?!\S)', '/', stripped)
         stripped = re.sub(r'(?<!\S)toi da(?!\S)', 'max', stripped)
         stripped = re.sub(r'(?<!\S)tu(?!\S)', '/', stripped)
 
-        # 4. Dong bat dau bang 📌: lowercase + title case, GIU NGUYEN URL
         if stripped.startswith('📌'):
             rest = stripped[1:]
             urls_found = []
@@ -223,7 +210,6 @@ def extract_all_urls_with_positions(text):
     results = []
     occupied = set()
 
-    # 1. URLs co scheme - tat ca loai
     for m in re.finditer(r'https?://[^\s<>"{}|\\^`\[\]]+', text, re.I):
         url = m.group()
         s, e = m.start(), m.end()
@@ -239,7 +225,6 @@ def extract_all_urls_with_positions(text):
             results.append((s, e, url, 'third_party'))
             for i in range(s, e): occupied.add(i)
 
-    # 2. Khong scheme - Lazada
     for m in re.finditer(
         r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)(?:[/\w\-\.?=&%@:;+]*)?',
         text, re.I
@@ -250,7 +235,6 @@ def extract_all_urls_with_positions(text):
         results.append((s, e, 'https://' + m.group(), 'lazada'))
         for i in range(s, e): occupied.add(i)
 
-    # 3. Khong scheme - Shopee
     for m in re.finditer(
         r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
         text, re.I
@@ -269,10 +253,6 @@ def extract_all_urls_with_positions(text):
 # ══════════════════════════════════════════════════════════════
 
 def resolve_third_party_link(raw_url):
-    """
-    Follow redirect link rut gon ben thu ba de lay URL dich.
-    Tra ve (dest_url, platform) voi platform = 'shopee' | 'lazada' | None
-    """
     url = normalize_link_for_api(raw_url)
     logger.info(f"[ThirdParty] Resolving: {url}")
 
@@ -285,7 +265,7 @@ def resolve_third_party_link(raw_url):
     visited = set()
     current = url
 
-    for _ in range(5):  # Max 5 redirects
+    for _ in range(5):
         if current in visited:
             break
         visited.add(current)
@@ -296,20 +276,17 @@ def resolve_third_party_link(raw_url):
             logger.error(f"[ThirdParty] Fetch error: {e}")
             return None, None
 
-        # HTTP redirect
         if resp.status_code in (301, 302, 303, 307, 308):
             loc = resp.headers.get('Location', '')
             if loc:
                 current = urllib.parse.urljoin(current, loc)
                 continue
 
-        # JS redirect
         js_url = find_js_redirect(resp.text)
         if js_url and js_url.startswith('http'):
             current = urllib.parse.urljoin(current, js_url)
             continue
 
-        # Khong con redirect - check platform
         final = current
         final_host = urllib.parse.urlparse(final).netloc.lower()
 
@@ -320,7 +297,6 @@ def resolve_third_party_link(raw_url):
             logger.info(f"[ThirdParty] → Lazada: {final[:80]}")
             return final, 'lazada'
 
-        # Thu tim JS redirect trong body lan nua (neu co)
         js_url2 = find_js_redirect(resp.text)
         if js_url2 and js_url2.startswith('http'):
             result2 = fetch_with_requests(js_url2)
@@ -392,7 +368,7 @@ def convert_shopee_links(links):
 
 
 # ══════════════════════════════════════════════════════════════
-# LAZADA RESOLVE + CONVERT  [DA SUA]
+# LAZADA RESOLVE + CONVERT
 # ══════════════════════════════════════════════════════════════
 
 def find_js_redirect(body):
@@ -489,10 +465,19 @@ def resolve_lazada_destination(raw_url):
 
     return url
 
+# [MOI] Chuyen /i{id}-s{sku}.html thanh /products/pdp-i{id}-s{sku}.html
+def expand_lazada_url(url):
+    try:
+        parsed = urllib.parse.urlparse(url)
+        m = re.match(r'^/i(\d+)-s(\d+)\.html$', parsed.path)
+        if m:
+            new_path = f'/products/pdp-i{m.group(1)}-s{m.group(2)}.html'
+            return urllib.parse.urlunparse(parsed._replace(path=new_path))
+    except:
+        pass
+    return url
+
 def clean_lazada_tracking(url):
-    """
-    Chi xoa tracking params cua nguoi chia se truoc do.
-    """
     try:
         parsed = urllib.parse.urlparse(url)
         qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -597,10 +582,8 @@ def convert_lazada_openapi(input_value):
 def convert_single_lazada(target_url):
     data = convert_lazada_dashboard(target_url)
     if data and data.get("shortLink"):
-        # Giu nguyen toan bo shortLink (khong cat ?c=...&t=...)
         return data["shortLink"].strip()
 
-    # Neu Dashboard that bai, KHONG fallback sang Open API de de debug
     logger.warning("[Lazada] Dashboard failed, skipping Open API fallback")
     return None
 
@@ -610,14 +593,12 @@ def convert_single_lazada(target_url):
 # ══════════════════════════════════════════════════════════════
 
 def process_text(text):
-    # Dinh dang lai van ban truoc khi xu ly link
     text = format_text(text)
 
     urls = extract_all_urls_with_positions(text)
     if not urls:
         return None, None
 
-    # Phan loai
     shopee_links = []
     lazada_links = []
     third_party_links = []
@@ -630,10 +611,9 @@ def process_text(text):
         elif typ == 'third_party':
             third_party_links.append(url)
 
-    # Resolve third-party links
-    third_party_shopee = []   # (original_url, resolved_shopee_url)
-    third_party_lazada = []   # (original_url, resolved_lazada_url)
-    third_party_failed = {}   # original_url -> reason
+    third_party_shopee = []
+    third_party_lazada = []
+    third_party_failed = {}
 
     for tp_url in third_party_links:
         dest, platform = resolve_third_party_link(tp_url)
@@ -646,29 +626,27 @@ def process_text(text):
         else:
             third_party_failed[tp_url] = f"Khong phai Shopee/Lazada: {dest[:60]}"
 
-    # Convert Shopee (truc tiep + tu third-party)
     all_shopee_links = shopee_links + [item[1] for item in third_party_shopee]
     shopee_map = convert_shopee_links(all_shopee_links) if all_shopee_links else {}
 
-    # Build map tu original third-party URL → affiliate
     tp_replace_map = {}
     for orig, dest in third_party_shopee:
         if dest in shopee_map:
             tp_replace_map[orig] = shopee_map[dest]
 
-    # Convert Lazada (truc tiep + tu third-party)
     lazada_map = {}
     for url in lazada_links:
         dest = resolve_lazada_destination(url)
         if dest:
-            # [DA SUA] Chi clean tracking, KHONG rut gon path /products/pdp-i -> /i
             prepared = clean_lazada_tracking(dest)
+            # [MOI] Chuyen /i... thanh /products/pdp-i... truoc khi goi API
+            prepared = expand_lazada_url(prepared)
+            logger.info(f"[Lazada] Final URL sent to API: {prepared}")
             result = convert_single_lazada(prepared)
             if result:
                 lazada_map[url] = result
 
     for orig, dest in third_party_lazada:
-        # Neu la c.lazada.vn → trich URL dich
         if re.match(r'https?://c\.lazada\.vn/t/', dest, re.I):
             extracted = extract_url_param(dest)
             if extracted:
@@ -678,21 +656,20 @@ def process_text(text):
                 if res:
                     extracted2 = extract_url_param(res)
                     dest = extracted2 or res
-        # [DA SUA] Tuong tu, khong simplify
         prepared = clean_lazada_tracking(dest)
+        prepared = expand_lazada_url(prepared)
+        logger.info(f"[Lazada] Final URL sent to API (3rd-party): {prepared}")
         result = convert_single_lazada(prepared)
         if result:
             tp_replace_map[orig] = result
         else:
             third_party_failed[orig] = "Khong chuyen doi duoc Lazada"
 
-    # Merge maps
     final_replace_map = {}
-    final_replace_map.update(shopee_map)      # Shopee truc tiep
-    final_replace_map.update(lazada_map)      # Lazada truc tiep
-    final_replace_map.update(tp_replace_map)  # Third-party
+    final_replace_map.update(shopee_map)
+    final_replace_map.update(lazada_map)
+    final_replace_map.update(tp_replace_map)
 
-    # Neu chi co 1 URL va text chi co URL → tra link thuan
     if len(urls) == 1:
         raw_url = urls[0][2]
         typ = urls[0][3]
@@ -703,7 +680,6 @@ def process_text(text):
                 return final_replace_map[raw_url], None
             return None, "❌ Khong the chuyen doi link."
 
-    # Nhieu URL hoac co text kem → build lai text
     parts = []
     last_end = 0
     for start, end, raw_url, typ in urls:
@@ -714,7 +690,6 @@ def process_text(text):
 
     result_text = ''.join(parts)
 
-    # Them thong bao loi neu co
     if third_party_failed:
         error_lines = ["\n\n⚠️ Mot so link khong xu ly duoc:"]
         for url, reason in third_party_failed.items():
@@ -733,10 +708,10 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "👋 Chao mung!\n\n"
         "Gui link Shopee hoac Lazada, bot se chuyen thanh link affiliate! 🚀\n\n"
         "Ho tro:\n"
-        "• Shopee: shopee.vn, s.shopee.vn, shp.ee\n"
-        "• Lazada: link dai, s.lazada.vn, c.lazada.vn\n"
-        "• Link rut gon: dealgiare.com, thuydeal.site, nghien.co\n"
-        "• Text kem nhieu link\n\n"
+        "* Shopee: shopee.vn, s.shopee.vn, shp.ee\n"
+        "* Lazada: link dai, s.lazada.vn, c.lazada.vn\n"
+        "* Link rut gon: dealgiare.com, thuydeal.site, nghien.co\n"
+        "* Text kem nhieu link\n\n"
         "⚙️ /cookie — Quan ly cookie\n"
         "ℹ️ /status — Xem trang thai"
     )
@@ -910,7 +885,6 @@ async def lifespan(app: FastAPI):
         await tg_app.initialize()
         await tg_app.start()
 
-        # Set bot commands menu
         try:
             await tg_app.bot.set_my_commands([
                 BotCommand("start", "Bat dau"),

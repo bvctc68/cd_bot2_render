@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════
-# gốc CD BOT 2  —  Updated: /p command + Redis cookie storage
+# CD BOT 2  —  Updated: /p command + Redis cookie storage
 # ══════════════════════════════════════════════════════════════
 import os
 import json
@@ -778,13 +778,14 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 # ─── NEW: Lệnh /p ───
 async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text or ""
-    # Bỏ /p (hoặc /p@botname) và khoảng trắng đầu, giữ nguyên nội dung còn lại
-    m = re.match(r'/p(?:@\w+)?\s+(.*)', text, re.DOTALL)
+    msg = update.message
+    # Lấy text từ message text hoặc caption (nếu gửi kèm ảnh/video)
+    raw_text = msg.text or msg.caption or ""
+    m = re.match(r'/p(?:@\w+)?\s+(.*)', raw_text, re.DOTALL)
     if not m:
-        await update.message.reply_text(
+        await msg.reply_text(
             "❌ Vui lòng nhập nội dung sau /p\n"
-            "Ví dụ: `/p ⚡️ Deal hot...`",
+            "Ví dụ: `/p ⚡️ Deal hot...` hoặc gửi ảnh kèm caption có /p",
             parse_mode='Markdown'
         )
         return
@@ -794,9 +795,9 @@ async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     if result is None:
         if error:
-            await update.message.reply_text(error)
+            await msg.reply_text(error)
         else:
-            await update.message.reply_text(
+            await msg.reply_text(
                 "❌ Khong tim thay link Shopee/Lazada hop le.\n\n"
                 "Bot ho tro:\n"
                 "* https://shopee.vn/...\n"
@@ -810,19 +811,43 @@ async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
 
     if not TARGET_CHANNEL_ID:
-        await update.message.reply_text("❌ Chua cau hinh TARGET_CHANNEL_ID trong Environment Variables.")
+        await msg.reply_text("❌ Chua cau hinh TARGET_CHANNEL_ID trong Environment Variables.")
         return
 
     try:
-        await ctx.bot.send_message(
-            chat_id=TARGET_CHANNEL_ID,
-            text=result,
-            disable_web_page_preview=False
-        )
-        await update.message.reply_text("✅ Da gui ket qua vao kenh thanh cong!")
+        # Gửi sang kênh — nếu có media thì gửi kèm media, không thì gửi text
+        if msg.photo:
+            file_id = msg.photo[-1].file_id
+            await ctx.bot.send_photo(
+                chat_id=TARGET_CHANNEL_ID,
+                photo=file_id,
+                caption=result,
+                disable_notification=False
+            )
+        elif msg.video:
+            await ctx.bot.send_video(
+                chat_id=TARGET_CHANNEL_ID,
+                video=msg.video.file_id,
+                caption=result,
+                disable_notification=False
+            )
+        elif msg.document:
+            await ctx.bot.send_document(
+                chat_id=TARGET_CHANNEL_ID,
+                document=msg.document.file_id,
+                caption=result,
+                disable_notification=False
+            )
+        else:
+            await ctx.bot.send_message(
+                chat_id=TARGET_CHANNEL_ID,
+                text=result,
+                disable_web_page_preview=False
+            )
+        await msg.reply_text("✅ Da gui ket qua vao kenh thanh cong!")
     except Exception as e:
         logger.error(f"[cmd_post] Gui kenh loi: {e}")
-        await update.message.reply_text(f"❌ Gui kenh that bai: {e}")
+        await msg.reply_text(f"❌ Gui kenh that bai: {e}")
 
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     keyboard = [
@@ -920,6 +945,20 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(result)
 
 
+# ─── Xử lý ảnh/video/document có caption chứa link ───
+async def handle_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    caption = update.message.caption or ""
+    result, error = process_text(caption)
+
+    if result is None:
+        if error:
+            await update.message.reply_text(error)
+        return
+
+    # Trả lỽ kèm theo media gốc (reply vào message có media)
+    await update.message.reply_text(result)
+
+
 # ══════════════════════════════════════════════════════════════
 # BUILD APPLICATION
 # ══════════════════════════════════════════════════════════════
@@ -950,6 +989,10 @@ def build_application():
     app.add_handler(shopee_conv)
     app.add_handler(lazada_conv)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(
+        (filters.PHOTO | filters.VIDEO | filters.Document.ALL) & ~filters.COMMAND,
+        handle_media
+    ))
 
     return app
 

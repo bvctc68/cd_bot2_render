@@ -155,6 +155,21 @@ def set_cookie(platform, value):
 def is_admin(user_id):
     return user_id in ADMIN_IDS
 
+
+# ─── AUTH CHECK ───
+async def check_auth(update: Update) -> bool:
+    """Chỉ cho phép ADMIN_IDS sử dụng bot. Nếu ADMIN_IDS rỗng thì mở cho tất cả."""
+    if not ADMIN_IDS:
+        return True
+    user = update.effective_user
+    if not user:
+        return False
+    if user.id in ADMIN_IDS:
+        return True
+    # Không trả lờ gì cho ngườ lạ để tránh lộ thông tin
+    return False
+
+
 def clean_link(link):
     return (link or "").strip().rstrip(TRAILING_PUNCT)
 

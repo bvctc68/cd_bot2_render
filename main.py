@@ -983,7 +983,12 @@ def build_application():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("help", cmd_help))
-    app.add_handler(CommandHandler("p", cmd_post))          # ← NEW
+    app.add_handler(CommandHandler("p", cmd_post))          # ← text thuần
+    # ← NEW: /p trong caption ảnh/video/file
+    app.add_handler(MessageHandler(
+        (filters.PHOTO | filters.VIDEO | filters.Document.ALL) & filters.Regex(r'^/p(?:@\w+)?(?:\s|$)'),
+        cmd_post
+    ))
     app.add_handler(CommandHandler("cookie", cmd_cookie))
     app.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
     app.add_handler(shopee_conv)

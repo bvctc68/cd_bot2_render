@@ -923,6 +923,10 @@ async def cancel_conv(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text or ""
+    # Nếu text bắt đầu bằng /p, chuyển sang cmd_post
+    if re.match(r'^/p(?:@\w+)?(?:\s|$)', text):
+        await cmd_post(update, ctx)
+        return
     result, error = process_text(text)
 
     if result is None:
@@ -948,6 +952,10 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ─── Xử lý ảnh/video/document có caption chứa link ───
 async def handle_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     caption = update.message.caption or ""
+    # Nếu caption bắt đầu bằng /p, chuyển sang cmd_post
+    if re.match(r'^/p(?:@\w+)?(?:\s|$)', caption):
+        await cmd_post(update, ctx)
+        return
     result, error = process_text(caption)
 
     if result is None:
@@ -984,11 +992,6 @@ def build_application():
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("help", cmd_help))
     app.add_handler(CommandHandler("p", cmd_post))          # ← text thuần
-    # ← NEW: /p trong caption ảnh/video/file
-    app.add_handler(MessageHandler(
-        (filters.PHOTO | filters.VIDEO | filters.Document.ALL) & filters.Regex(r'^/p(?:@\w+)?(?:\s|$)'),
-        cmd_post
-    ))
     app.add_handler(CommandHandler("cookie", cmd_cookie))
     app.add_handler(CallbackQueryHandler(cookie_menu_callback, pattern="^(view_cookie|clear_all)$"))
     app.add_handler(shopee_conv)

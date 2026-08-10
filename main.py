@@ -736,6 +736,8 @@ def process_text(text):
 # ══════════════════════════════════════════════════════════════
 
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     await update.message.reply_text(
         "👋 Chao mung!\n\n"
         "Gui link Shopee hoac Lazada, bot se chuyen thanh link affiliate! 🚀\n\n"
@@ -750,6 +752,8 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
 
 async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     cookies = load_cookies()
     shopee_ok = "✅ Co" if cookies.get("shopee") else "❌ Chua co"
     lazada_ok = "✅ Co" if cookies.get("lazada") else "❌ Chua co"
@@ -767,6 +771,8 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
 
 async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     await update.message.reply_text(
         "📖 Huong dan su dung:\n\n"
         "1️⃣ Gui link Shopee hoac Lazada → Bot tu dong chuyen affiliate\n"
@@ -778,6 +784,8 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 # ─── NEW: Lệnh /p ───
 async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     msg = update.message
     # Lấy text từ message text hoặc caption (nếu gửi kèm ảnh/video)
     raw_text = msg.text or msg.caption or ""
@@ -850,6 +858,8 @@ async def cmd_post(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text(f"❌ Gui kenh that bai: {e}")
 
 async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     keyboard = [
         [InlineKeyboardButton("🟠 Cap nhat Cookie Shopee", callback_data="menu_shopee")],
         [InlineKeyboardButton("🔵 Cap nhat Cookie Lazada", callback_data="menu_lazada")],
@@ -862,6 +872,8 @@ async def cmd_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
 
 async def cookie_menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     query = update.callback_query
     await query.answer()
     data = query.data
@@ -900,6 +912,8 @@ async def cookie_menu_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return "AWAIT_LAZADA"
 
 async def received_shopee_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     text = update.message.text.strip()
     if text == "/cancel":
         await update.message.reply_text("Da huy.")
@@ -909,6 +923,8 @@ async def received_shopee_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE)
     return ConversationHandler.END
 
 async def received_lazada_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     text = update.message.text.strip()
     if text == "/cancel":
         await update.message.reply_text("Da huy.")
@@ -918,10 +934,14 @@ async def received_lazada_cookie(update: Update, ctx: ContextTypes.DEFAULT_TYPE)
     return ConversationHandler.END
 
 async def cancel_conv(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     await update.message.reply_text("Da huy.")
     return ConversationHandler.END
 
 async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     text = update.message.text or ""
     # Nếu text bắt đầu bằng /p, chuyển sang cmd_post
     if re.match(r'^/p(?:@\w+)?(?:\s|$)', text):
@@ -951,6 +971,8 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 # ─── Xử lý ảnh/video/document có caption chứa link ───
 async def handle_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not await check_auth(update): return
+
     caption = update.message.caption or ""
     # Nếu caption bắt đầu bằng /p, chuyển sang cmd_post
     if re.match(r'^/p(?:@\w+)?(?:\s|$)', caption):

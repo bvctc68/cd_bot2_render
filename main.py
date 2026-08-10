@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════
-# CD BOT 2  —  Updated: /p command + Redis cookie storage
+# gốc CD BOT 2  —  Updated: /p command + Redis cookie storage
 # ══════════════════════════════════════════════════════════════
 import os
 import json

@@ -94,6 +94,7 @@ THIRD_PARTY_DOMAINS = [
     "dealgiare.com",
     "thuydeal.site",
     "nghien.co",
+    "buichung.net",
 ]
 
 THIRD_PARTY_PATTERN = re.compile(
@@ -211,7 +212,8 @@ _URL_PATTERNS = [
     r'https?://[^\s<>"{}|\\^`\[\]]+',
     r'(?<!\w)(?:s\.|vn\.)?sh(?:opee\.vn|p\.ee|opee\.ee)[^\s<>"{}|\\^`\[\]]*',
     r'(?<!\w)(?:s\.|c\.|www\.)?lazada\.(?:vn|sg|co\.th|co\.id|com\.ph|com\.my)[^\s<>"{}|\\^`\[\]]*',
-    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\\^`\[\]]*',
+   # r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co)[^\s<>"{}|\\^`\[\]]*',
+    r'(?<!\w)(?:dealgiare\.com|thuydeal\.site|nghien\.co|buichung\.net)[^\s<>"{}|\\^`\[\]]*',
 ]
 _URL_RE = re.compile('|'.join(_URL_PATTERNS))
 

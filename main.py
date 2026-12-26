@@ -373,11 +373,10 @@ def convert_shopee_links(links):
 
     cookie = get_cookie("shopee")
     if not cookie:
-        logger.warning("Shopee cookie missing")
+        logger.warning("[Shopee] Cookie missing")
         return replace_map
 
     api_links = [normalize_link_for_api(link) for link in links]
-
     payload = {
         "operationName": "batchGetCustomLink",
         "query": (
@@ -404,18 +403,28 @@ def convert_shopee_links(links):
             "https://affiliate.shopee.vn/api/v3/gql?q=batchCustomLink",
             headers=headers, json=payload, timeout=20,
         )
-        batch = resp.json().get("data", {}).get("batchCustomLink", [])
+        logger.info(f"[Shopee] Status: {resp.status_code}")
+        logger.info(f"[Shopee] Response: {resp.text[:600]}")
+
+        data = resp.json()
+        if data.get("errors"):
+            logger.error(f"[Shopee] GraphQL errors: {data['errors']}")
+
+        batch = (data.get("data") or {}).get("batchCustomLink") or []
         for idx, item in enumerate(batch):
             if idx >= len(links):
                 continue
             short = item.get("shortLink")
             if short:
                 replace_map[links[idx]] = short
+            else:
+                logger.warning(
+                    f"[Shopee] Link thu {idx} that bai, failCode={item.get('failCode')}, item={item}"
+                )
     except Exception as e:
         logger.error(f"Shopee convert error: {e}")
 
     return replace_map
-
 
 # ══════════════════════════════════════════════════════════════
 # LAZADA RESOLVE + CONVERT
